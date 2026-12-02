@@ -12,7 +12,7 @@ def initialize_database() -> None:
         with connection.cursor() as cursor:
             cursor.execute(schema_sql)
 
-    print("Database schema is ready: finance.funds, finance.nav_prices")
+    print("Database schema is ready: finance.funds, finance.nav_prices, finance.users, finance.ingestion_runs, finance.data_quality_exceptions")
 
 
 if __name__ == "__main__":

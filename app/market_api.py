@@ -18,7 +18,7 @@ class MarketApiError(RuntimeError):
 @dataclass(frozen=True)
 class NavRecord:
     nav_date: date
-    nav: Decimal
+    nav: Decimal | str | None
 
 
 @dataclass(frozen=True)
@@ -72,12 +72,14 @@ def _parse_nav_record(record: object) -> NavRecord:
 
     try:
         nav_date = datetime.strptime(str(record["date"]), "%d-%m-%Y").date()
-        nav = Decimal(str(record["nav"]))
-    except (KeyError, TypeError, ValueError, InvalidOperation) as error:
+    except (KeyError, TypeError, ValueError) as error:
         raise MarketApiError(f"Invalid NAV record: {record}") from error
 
-    if nav < 0:
-        raise MarketApiError(f"NAV cannot be negative: {record}")
+    raw_nav = record.get("nav")
+    try:
+        nav = Decimal(str(raw_nav))
+    except (TypeError, ValueError, InvalidOperation):
+        nav = str(raw_nav) if raw_nav is not None else None
     return NavRecord(nav_date=nav_date, nav=nav)
 
 

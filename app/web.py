@@ -7,8 +7,8 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 from app.auth import authenticate_user, create_user
 from app.db import get_connection
-from app.market_api import MarketApiError, fetch_fund
-from app.market_db import save_fund
+from app.ingestion_service import IngestionError, ingest_fund
+from app.quality_db import list_open_quality_exceptions, resolve_quality_exception
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -80,9 +80,9 @@ def nav_summary():
         if session["user"]["role"] not in {"admin", "analyst"}:
             return jsonify({"error": f"Scheme {scheme_code} is not stored. Ask an analyst or admin to load it first."}), 404
         try:
-            save_fund(fetch_fund(scheme_code))
-        except (MarketApiError, ValueError) as exception:
-            return jsonify({"error": str(exception)}), 404
+            ingest_fund(scheme_code)
+        except IngestionError as exception:
+            return jsonify({"error": str(exception)}), exception.status_code
         with get_connection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -147,6 +147,50 @@ def add_user():
     except ValueError as exception:
         return jsonify({"error": str(exception)}), 400
     return jsonify({"message": "User created"}), 201
+
+
+@app.get("/api/admin/quality-exceptions")
+def list_quality_exceptions():
+    error = require_admin()
+    if error:
+        return error
+
+    exceptions = list_open_quality_exceptions()
+    return jsonify({
+        "exceptions": [
+            {
+                "id": row[0],
+                "scheme_code": row[1],
+                "check_name": row[2],
+                "severity": row[3],
+                "message": row[4],
+                "nav_date": row[5].isoformat() if row[5] else None,
+                "created_at": row[6].isoformat(),
+            }
+            for row in exceptions
+        ]
+    })
+
+
+@app.post("/api/admin/quality-exceptions/<int:exception_id>/resolve")
+def resolve_quality_exception_route(exception_id: int):
+    error = require_admin()
+    if error:
+        return error
+
+    data = request.get_json(silent=True) or {}
+    resolution_note = str(data.get("resolution_note", "")).strip()
+    if not resolution_note:
+        return jsonify({"error": "A resolution note is required"}), 400
+
+    resolved = resolve_quality_exception(
+        exception_id,
+        int(session["user"]["id"]),
+        resolution_note,
+    )
+    if not resolved:
+        return jsonify({"error": "Open quality exception not found"}), 404
+    return jsonify({"message": "Quality exception resolved"})
 
 
 if __name__ == "__main__":
